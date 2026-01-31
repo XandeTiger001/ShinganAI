@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VisionAid - Your screen adapts to your vision 👁️</title>
+    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="styles-modern.css">
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils"></script>
+</head>
+<body>
+    <!-- Calibration Modal -->
+    <div id="calibration-modal" class="modal">
+        <div class="modal-content calibration-content">
+            <h2>👁️ Vision Calibration</h2>
+            <p class="modal-subtitle">Let's adapt the screen to your vision</p>
+            
+            <!-- Step indicators -->
+            <div class="step-indicators">
+                <span class="step-dot active" data-step="1">1</span>
+                <span class="step-dot" data-step="2">2</span>
+                <span class="step-dot" data-step="3">3</span>
+                <span class="step-dot" data-step="4">4</span>
+            </div>
+
+            <!-- Step 1: Visual Acuity -->
+            <div class="calibration-step" id="step-1">
+                <h3>Visual Acuity Test</h3>
+                <p>Can you read this letter clearly?</p>
+                <div class="acuity-test">
+                    <span id="acuity-letter" class="test-letter">E</span>
+                </div>
+                <div class="test-controls">
+                    <button class="test-btn yes-btn" onclick="calibration.recordAcuity(true)">Yes, clearly</button>
+                    <button class="test-btn no-btn" onclick="calibration.recordAcuity(false)">No, blurry</button>
+                </div>
+                <p class="test-progress">Size: <span id="acuity-size">48</span>px</p>
+            </div>
+
+            <!-- Step 2: Contrast Sensitivity -->
+            <div class="calibration-step hidden" id="step-2">
+                <h3>Contrast Sensitivity</h3>
+                <p>Can you see the letter in this contrast?</p>
+                <div class="contrast-test">
+                    <span id="contrast-letter" class="test-letter contrast-letter">C</span>
+                </div>
+                <div class="test-controls">
+                    <button class="test-btn yes-btn" onclick="calibration.recordContrast(true)">Yes</button>
+                    <button class="test-btn no-btn" onclick="calibration.recordContrast(false)">No</button>
+                </div>
+                <p class="test-progress">Contrast: <span id="contrast-level">50</span>%</p>
+            </div>
+
+            <!-- Step 3: Astigmatism Check -->
+            <div class="calibration-step hidden" id="step-3">
+                <h3>Astigmatism Check</h3>
+                <p>Which lines appear sharper/darker?</p>
+                <div class="astigmatism-test">
+                    <canvas id="astigmatism-canvas" width="200" height="200"></canvas>
+                </div>
+                <div class="test-controls astigmatism-controls">
+                    <button class="test-btn" onclick="calibration.recordAstigmatism('horizontal')">Horizontal ─</button>
+                    <button class="test-btn" onclick="calibration.recordAstigmatism('vertical')">Vertical │</button>
+                    <button class="test-btn" onclick="calibration.recordAstigmatism('equal')">Equal</button>
+                </div>
+            </div>
+
+            <!-- Step 4: Eye Dominance -->
+            <div class="calibration-step hidden" id="step-4">
+                <h3>Eye Dominance</h3>
+                <p>Cover your left eye. Can you see the dot clearly with your right eye?</p>
+                <div class="dominance-test">
+                    <div class="dominance-dot"></div>
+                </div>
+                <div class="test-controls">
+                    <button class="test-btn" onclick="calibration.recordDominance('right')">Right eye clearer</button>
+                    <button class="test-btn" onclick="calibration.recordDominance('left')">Left eye clearer</button>
+                    <button class="test-btn" onclick="calibration.recordDominance('equal')">Both equal</button>
+                </div>
+            </div>
+
+            <!-- Results -->
+            <div class="calibration-step hidden" id="step-results">
+                <h3>✅ Calibration Complete</h3>
+                <div class="results-summary">
+                    <p><strong>Your Visual Profile:</strong></p>
+                    <ul id="profile-summary"></ul>
+                </div>
+                <button class="action-btn start-btn" onclick="calibration.applyProfile()">Apply & Start</button>
+            </div>
+
+            <button class="skip-btn" onclick="calibration.skip()">Skip calibration</button>
+        </div>
+    </div>
+
+    <div class="app-container">
+        <!-- Camera Preview (hidden by default) -->
+        <div id="camera-container" class="camera-container hidden">
+            <video id="camera-feed" autoplay playsinline></video>
+            <canvas id="face-canvas"></canvas>
+            <div id="eye-tracking-status">👁️ Tracking: <span id="tracking-status">Off</span></div>
+        </div>
+
+        <!-- Control Panel -->
+        <div class="control-panel">
+            <div class="app-header">
+                <h1>👁️ VisionAid</h1>
+                <p class="tagline">Your screen adapts to your vision ✨</p>
+            </div>
+
+            <!-- Adaptive Mode Toggle -->
+            <div class="filter-group">
+                <h3>🎯 Smart Mode</h3>
+                <div class="toggle-container">
+                    <label class="toggle-switch">
+                        <input type="checkbox" id="adaptive-mode-toggle">
+                        <span class="toggle-slider"></span>
+                    </label>
+                    <span class="toggle-label">Eye Tracking</span>
+                </div>
+                <div class="toggle-container">
+                    <label class="toggle-switch">
+                        <input type="checkbox" id="binocular-mode-toggle">
+                        <span class="toggle-slider"></span>
+                    </label>
+                    <span class="toggle-label">👁️👁️ Binocular Correction</span>
+                </div>
+                <div class="toggle-container">
+                    <label class="toggle-switch">
+                        <input type="checkbox" id="ai-assistant-toggle">
+                        <span class="toggle-slider"></span>
+                    </label>
+                    <span class="toggle-label">🤖 AI Assistant</span>
+                </div>
+                <button id="recalibrate-btn" class="action-btn calibrate-btn">🔄 Recalibrate</button>
+                <button id="binocular-config-btn" class="action-btn calibrate-btn">⚙️ Configure Eyes</button>
+                <div id="binocular-debug-info" class="debug-info hidden" style="font-size: 11px; margin-top: 10px; padding: 10px; background: #f0f0f0; border-radius: 6px;">
+                    <strong>Binocular Debug:</strong>
+                    <div id="binocular-debug-content"></div>
+                </div>
+            </div>
+            
+            <!-- Complex Conditions -->
+            <div class="filter-group">
+                <h3>🔬 Special Conditions</h3>
+                <button id="my-profile-btn" class="action-btn preset-personal">👤 My Personal Profile</button>
+                <button id="keratoconus-preset" class="action-btn preset-complex">Keratoconus</button>
+                <button id="complex-profile-btn" class="action-btn preset-complex">Configure Profile</button>
+                <p style="font-size: 11px; color: #666; margin-top: 8px;">
+                    <strong>Personal Profile:</strong> Uses your clinical data from .env file (private)
+                </p>
+            </div>
+            
+            <!-- Digital Lens System -->
+            <div class="filter-group">
+                <h3>🔭 Digital Lens</h3>
+                <button id="start-lens-btn" class="action-btn" onclick="advCal.start()">Advanced Calibration</button>
+                <button id="train-lens-btn" class="action-btn" onclick="digitalLens.startFeedbackLoop()">Train Lens (👍/👎)</button>
+                <button id="smart-feedback-btn" class="action-btn" onclick="smartFeedback.startSession('webgl')">🎯 Smart Feedback</button>
+                <div class="toggle-container">
+                    <label class="toggle-switch">
+                        <input type="checkbox" id="lens-active-toggle" onchange="this.checked ? digitalLens.start() : digitalLens.stop()">
+                        <span class="toggle-slider"></span>
+                    </label>
+                    <span class="toggle-label">Lens Active</span>
+                </div>
+            </div>
+            
+            <!-- Debug & Metrics -->
+            <div class="filter-group">
+                <h3>🔧 Debug & Metrics</h3>
+                <button id="debug-correction-btn" class="action-btn" onclick="debugVisualizer.show('correction')">Show Correction Map</button>
+                <button id="debug-warp-btn" class="action-btn" onclick="debugVisualizer.show('warp')">Show Warp Field</button>
+                <button id="debug-astig-btn" class="action-btn" onclick="debugVisualizer.show('astigmatism')">Show Astigmatic Axis</button>
+                <button id="debug-grid-btn" class="action-btn" onclick="debugVisualizer.show('grid')">Show Adaptive Grid</button>
+                <button id="debug-hide-btn" class="action-btn" onclick="debugVisualizer.hide()">Hide Debug</button>
+                <button id="export-metrics-btn" class="action-btn" onclick="metricsLogger.exportJSON()">📊 Export Metrics</button>
+            </div>
+            
+            <!-- Clinical Test Mode -->
+            <div class="filter-group">
+                <h3>🏥 Clinical Validation</h3>
+                <button id="clinical-test-btn" class="action-btn" onclick="clinicalTest.toggle()">🔬 Clinical Test Mode</button>
+                <div class="test-info">
+                    <p><strong>Ophthalmological Tests:</strong> Acuity (myopia), Astigmatism (radial), Ghosting (edge clarity). Toggle lens ON/OFF for direct comparison.</p>
+                </div>
+            </div>
+            
+            <div class="filter-group">
+                <h3>✨ Visual Adjustments</h3>
+                
+                <div class="slider-control">
+                    <label for="contrast">Contrast</label>
+                    <input type="range" id="contrast" min="50" max="200" value="100" step="5">
+                    <span class="value-display">100%</span>
+                </div>
+                
+                <div class="slider-control">
+                    <label for="brightness">Brightness</label>
+                    <input type="range" id="brightness" min="50" max="150" value="100" step="5">
+                    <span class="value-display">100%</span>
+                </div>
+                
+                <div class="slider-control">
+                    <label for="sharpness">Sharpness</label>
+                    <input type="range" id="sharpness" min="0" max="200" value="100" step="10">
+                    <span class="value-display">100%</span>
+                </div>
+                
+                <div class="slider-control">
+                    <label for="saturation">Saturation</label>
+                    <input type="range" id="saturation" min="50" max="150" value="100" step="5">
+                    <span class="value-display">100%</span>
+                </div>
+            </div>
+            
+            <div class="filter-group">
+                <h3>📝 Text Enhancements</h3>
+                
+                <div class="slider-control">
+                    <label for="font-size">Font Size</label>
+                    <input type="range" id="font-size" min="80" max="150" value="100" step="5">
+                    <span class="value-display">100%</span>
+                </div>
+                
+                <div class="slider-control">
+                    <label for="line-height">Line Spacing</label>
+                    <input type="range" id="line-height" min="100" max="200" value="140" step="10">
+                    <span class="value-display">140%</span>
+                </div>
+                
+                <div class="slider-control">
+                    <label for="letter-spacing">Letter Spacing</label>
+                    <input type="range" id="letter-spacing" min="0" max="3" value="0" step="0.1">
+                    <span class="value-display">0px</span>
+                </div>
+            </div>
+
+            <div class="filter-group">
+                <h3>👓 Myopia Presets</h3>
+                <button id="mild-myopia-preset" class="action-btn preset-myopia">Mild Myopia</button>
+                <button id="medium-myopia-preset" class="action-btn preset-myopia">Medium Myopia</button>
+            </div>
+            
+            <div class="filter-group">
+                <h3>🔄 Astigmatism Presets</h3>
+                <button id="mild-astigmatism-preset" class="action-btn preset-astigmatism">Mild Astigmatism</button>
+                <button id="moderate-astigmatism-preset" class="action-btn preset-astigmatism">Moderate Astigmatism</button>
+            </div>
+            
+            <div class="filter-group">
+                <h3>🔹 Anisotropic Sharpening</h3>
+                <div class="toggle-container">
+                    <label class="toggle-switch">
+                        <input type="checkbox" id="aniso-sharpen-toggle">
+                        <span class="toggle-slider"></span>
+                    </label>
+                    <span class="toggle-label">Enable Directional Sharpening</span>
+                </div>
+                
+                <div class="slider-control">
+                    <label for="aniso-angle">Sharpening Angle (0-180°)</label>
+                    <input type="range" id="aniso-angle" min="0" max="180" value="0" step="5">
+                    <span class="value-display">0°</span>
+                </div>
+                
+                <div class="slider-control">
+                    <label for="aniso-intensity">Sharpening Intensity (0-3)</label>
+                    <input type="range" id="aniso-intensity" min="0" max="3" value="1" step="0.1">
+                    <span class="value-display">1.0</span>
+                </div>
+                
+                <button id="aniso-test-btn" class="action-btn">🧪 Show Test Pattern</button>
+                
+                <div class="test-info">
+                    <p>Adjust angle to reduce ghosting on text edges. Use test pattern to validate.</p>
+                </div>
+            </div>
+            
+            <div class="filter-group">
+                <h3>🎯 CSF Sharpening</h3>
+                <div class="toggle-container">
+                    <label class="toggle-switch">
+                        <input type="checkbox" id="csf-sharpen-toggle">
+                        <span class="toggle-slider"></span>
+                    </label>
+                    <span class="toggle-label">Enable CSF-Based Sharpening</span>
+                </div>
+                
+                <div class="slider-control">
+                    <label for="csf-angle">Astigmatism Axis (0-180°)</label>
+                    <input type="range" id="csf-angle" min="0" max="180" value="0" step="5">
+                    <span class="value-display">0°</span>
+                </div>
+                
+                <div class="slider-control">
+                    <label for="csf-strength">CSF Strength (0-2)</label>
+                    <input type="range" id="csf-strength" min="0" max="2" value="1" step="0.1">
+                    <span class="value-display">1.0</span>
+                </div>
+                
+                <div class="test-info">
+                    <p><strong>CSF Mode:</strong> Frequency-selective sharpening. Enhances text edges (mid-freq), suppresses noise (high-freq). No global over-sharpening.</p>
+                </div>
+            </div>
+            
+            <div class="filter-group">
+                <h3>⚡ Frequency Sharpening (Canvas)</h3>
+                <div class="toggle-container">
+                    <label class="toggle-switch">
+                        <input type="checkbox" id="freq-sharpen-toggle">
+                        <span class="toggle-slider"></span>
+                    </label>
+                    <span class="toggle-label">Enable Frequency Sharpening</span>
+                </div>
+                
+                <div class="slider-control">
+                    <label for="freq-angle">Astigmatism Angle (0-180°)</label>
+                    <input type="range" id="freq-angle" min="0" max="180" value="0" step="5">
+                    <span class="value-display">0°</span>
+                </div>
+                
+                <div class="slider-control">
+                    <label for="freq-strength">Strength (0-2)</label>
+                    <input type="range" id="freq-strength" min="0" max="2" value="1" step="0.1">
+                    <span class="value-display">1.0</span>
+                </div>
+                
+                <div class="toggle-container">
+                    <label class="toggle-switch">
+                        <input type="checkbox" id="freq-exaggerate-toggle">
+                        <span class="toggle-slider"></span>
+                    </label>
+                    <span class="toggle-label">Exaggerate (Validation Mode)</span>
+                </div>
+                
+                <div class="toggle-container">
+                    <label class="toggle-switch">
+                        <input type="checkbox" id="freq-inverse-toggle">
+                        <span class="toggle-slider"></span>
+                    </label>
+                    <span class="toggle-label">Inverse Compensation</span>
+                </div>
+                
+                <button id="freq-test-btn" class="action-btn">🔬 Perception Test</button>
+                
+                <div class="test-info">
+                    <p><strong>Real Implementation:</strong> Canvas-based with Sobel edge detection, frequency separation, and directional sharpening. Inverse mode flips sharpening direction.</p>
+                </div>
+            </div>
+            
+            <div class="filter-group">
+                <h3>🔬 PSF Correction (Optical)</h3>
+                <div class="toggle-container">
+                    <label class="toggle-switch">
+                        <input type="checkbox" id="psf-enable-toggle">
+                        <span class="toggle-slider"></span>
+                    </label>
+                    <span class="toggle-label">Enable PSF Correction</span>
+                </div>
+                
+                <div class="slider-control">
+                    <label for="psf-axis">Astigmatism Axis (0-180°)</label>
+                    <input type="range" id="psf-axis" min="0" max="180" value="0" step="5">
+                    <span class="value-display">0°</span>
+                </div>
+                
+                <div class="slider-control">
+                    <label for="psf-eccentricity">Eccentricity (0-1)</label>
+                    <input type="range" id="psf-eccentricity" min="0" max="1" value="0.5" step="0.05">
+                    <span class="value-display">0.5</span>
+                </div>
+                
+                <div class="slider-control">
+                    <label for="psf-text-aggr">Text Aggressiveness (0-2)</label>
+                    <input type="range" id="psf-text-aggr" min="0" max="2" value="1" step="0.1">
+                    <span class="value-display">1.0</span>
+                </div>
+                
+                <div class="toggle-container">
+                    <label class="toggle-switch">
+                        <input type="checkbox" id="psf-before-after-toggle">
+                        <span class="toggle-slider"></span>
+                    </label>
+                    <span class="toggle-label">Before/After Comparison</span>
+                </div>
+                
+                <div class="test-info">
+                    <p><strong>PSF Deconvolution:</strong> Digital corrective lens using Point Spread Function. Models elliptical blur from astigmatism and applies inverse operation. Content-adaptive: aggressive on text, gentle on smooth regions.</p>
+                </div>
+            </div>
+            
+            <div class="filter-group">
+                <h3>⚙️ Other Settings</h3>
+                <button id="myopia-preset" class="action-btn">Myopia (General)</button>
+                <button id="astigmatism-preset" class="action-btn">Astigmatism (General)</button>
+                <button id="reset-btn" class="action-btn">🔄 Reset All</button>
+            </div>
+        </div>
+        
+        <!-- Content Area with Regional Filters -->
+        <div class="content-area" id="content-area">
+            <!-- Regional filter overlays -->
+            <div id="region-left" class="filter-region region-left"></div>
+            <div id="region-right" class="filter-region region-right"></div>
+            
+            <div class="sample-content">
+                <h2>✨ Welcome to VisionAid!</h2>
+                <p>This is sample text to demonstrate the visual filters. Adjust the controls on the left and watch how the text changes in real-time to improve your reading experience.</p>
+                
+                <h3>📖 Reading Test</h3>
+                <p>Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris.</p>
+                
+                <div class="reading-card">
+                    <h4>🎯 Adaptive Reading Zone</h4>
+                    <p class="reading-text">This area demonstrates how the screen adapts based on your eye position and visual profile. Move your head slightly to see the regional filters adjust in real-time.</p>
+                </div>
+                
+                <ul>
+                    <li>List item one with detailed text</li>
+                    <li>List item two for testing readability</li>
+                    <li>List item three with more content</li>
+                </ul>
+                
+                <table class="sample-table">
+                    <thead>
+                        <tr>
+                            <th>Column 1</th>
+                            <th>Column 2</th>
+                            <th>Column 3</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>Data 1</td>
+                            <td>Data 2</td>
+                            <td>Data 3</td>
+                        </tr>
+                        <tr>
+                            <td>More data</td>
+                            <td>Test content</td>
+                            <td>Sample text</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    
+    <script src="src/core/calibration.js"></script>
+    <script src="src/core/eye-tracking.js"></script>
+    <script src="src/adaptive/binocular-correction.js"></script>
+    <script src="src/presets/personal-profile.js"></script>
+    <script src="src/adaptive/eye-model.js"></script>
+    <script src="src/adaptive/adaptive-grid.js"></script>
+    <script src="src/adaptive/adaptive-ai.js"></script>
+    <script src="src/adaptive/digital-lens.js"></script>
+    <script src="src/adaptive/digital-lens-ui.js"></script>
+    <script src="src/correction/webgl-lens.js"></script>
+    <script src="src/adaptive/advanced-calibration.js"></script>
+    <script src="src/utils/visual-stabilizer.js"></script>
+    <script src="src/validation/metrics-logger.js"></script>
+    <script src="src/adaptive/smart-feedback.js"></script>
+    <script src="src/validation/debug-visualizer.js"></script>
+    <script src="src/correction/anisotropic-sharpen.js"></script>
+    <script src="src/correction/csf-sharpen.js"></script>
+    <script src="src/correction/frequency-sharpen.js"></script>
+    <script src="src/correction/psf-correction.js"></script>
+    <script src="src/adaptive/ml-optimizer.js"></script>
+    <script src="src/core/enhanced-tracking.js"></script>
+    <script src="src/validation/clinical-test.js"></script>
+    <script src="src/core/script.js"></script>
+</body>
+</html>

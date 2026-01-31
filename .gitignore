@@ -1,0 +1,20 @@
+# Personal clinical data (NEVER commit this!)
+.env
+
+# Node modules
+node_modules/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Logs
+*.log
+
+# Python virtual environment
+venv/
+__pycache__/
